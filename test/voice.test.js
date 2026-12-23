@@ -17,6 +17,23 @@ const CASES = [
   ['kaccha makan hai, hum income tax nahi dete', { house: 'n', tax: 'n' }],
   ['पक्का मकान नहीं है। आयकर नहीं देते।', { house: 'n', tax: 'n' }],
   ['I am a student from SC category', { work: 'student', group: 'sc' }],
+  // Speech arrives without commas, so "hai" has to end a fact.
+  ['bank khata hai gas nahi hai', { bank: 'y', gas: 'n' }],
+  ['बैंक खाता है गैस नहीं है', { bank: 'y', gas: 'n' }],
+  ['gas hai nahi', { gas: 'n' }],
+  // How long someone has done something is not their age.
+  ['5 saal se kheti kar raha hoon, umar 35 saal hai', { work: 'farm', age: 35 }],
+  ['5 साल से खेती कर रहा हूँ, उम्र 35 साल है', { work: 'farm', age: 35 }],
+  ['I have been farming for 10 years, I am 42 years old', { work: 'farm', age: 42 }],
+  ['meri umar 28 hai', { age: 28 }], ['मेरी उम्र 28 है', { age: 28 }], ['my age is 28', { age: 28 }], ['I am 28', { age: 28 }],
+  ['I am 1 of 5 brothers', {}],
+  ['meri do beti hain 12 aur 6 saal ki', { girl: 'y' }],
+  ['meri beti hai aur main 35 saal ka hoon', { age: 35 }],
+  // A government school is not a government job.
+  ['main sarkari school mein padhta hoon', { work: 'student' }],
+  ['मैं सरकारी स्कूल में पढ़ती हूँ', { work: 'student' }],
+  ['main sarkari naukri karta hoon', { work: 'govt' }],
+  ['I am a teacher in a government school', { work: 'govt' }], ['I am a school teacher', {}],
   ['good morning', {}], ['', {}],
 ];
 for (const [said, expected] of CASES) test(`"${said}"`, () => assert.deepEqual(understand(said), expected));

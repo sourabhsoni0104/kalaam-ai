@@ -19,6 +19,14 @@ function normalise(text) {
   return s.split(/\s+/).filter(Boolean).map((w) => words.get(w) ?? w).join(' ');
 }
 
+const END_OF_FACT = new Set('hai hain hoon hun hu है हैं हूं'.split(' '));
+/** One fact per clause. Speech has no commas, so a verb such as "hai" also ends one, unless "nahi" follows it. */
+function clausesOf(text) {
+  const words = normalise(text).split(' ');
+  return words.map((w, i) => (END_OF_FACT.has(w) && !has(words[i + 1] ?? '', NO_WORDS) ? `${w} |` : w)).join(' ')
+    .split('|').map((c) => c.trim()).filter(Boolean);
+}
+
 const has = (clause, words) => words.split('/').some((w) => ` ${clause} `.includes(` ${normalise(w)} `));
 
 const NO_WORDS = "nahi/nahin/nhi/na/no/not/none/without/don't/dont/don t/doesn t/nope/नहीं/ना/नही/बिना";
@@ -45,6 +53,25 @@ const LAND_WORDS = 'land/zameen/zamin/jameen/jamin/khet/acre/acres/bigha/hectare
 const RENT_WORDS = 'rent/rented/lease/sharecropper/tenant/kiraye/kiraya/batai/bataidar/किराये/किराए/बटाई/बटाईदार';
 const YEARS = '(?:years?|yrs?|saal|sal|varsh|baras|साल|वर्ष|बरस)';
 
+const DURATION_AFTER = /^ (?:se|ago|pehle|pahle|of|से|पहले)(?= |$)/;
+const DURATION_BEFORE = /(?:^| )(?:for|since|last|past|pichle|पिछले) $/;
+/** An age said in this clause. "5 saal se" and "for 5 years" say how long, not how old. */
+function ageIn(clause) {
+  for (const m of clause.matchAll(new RegExp(`(?:^| )(\\d+) ${YEARS}(?= |$)`, 'g'))) {
+    if (!DURATION_AFTER.test(clause.slice(m.index + m[0].length)) && !DURATION_BEFORE.test(`${clause.slice(0, m.index)} `)) return Number(m[1]);
+  }
+  const bare = clause.match(/(?:^| )(?:umar|umr|age|उम्र|आयु)(?: is)? (\d+)(?= |$)/) || clause.match(/(?:^| )i am (\d+)$/);
+  return bare ? Number(bare[1]) : undefined;
+}
+const SELF = 'main/mein/meri umar/hoon/hun/hu/i/i am/my age/मैं/हूँ/मेरी उम्र';
+
+const SARKARI_PLACE = /(?:sarkari|government|govt|सरकारी) (?=(?:school|college|university|hospital|aspatal|yojana|स्कूल|कॉलेज|विद्यालय|अस्पताल|योजना)(?: |$))/g;
+/** The person's own work. "Sarkari school" is a place, and a teacher is not a student. */
+function workIn(clause) {
+  if (has(clause, 'teacher/shikshak/adhyapak/शिक्षक/शिक्षिका/अध्यापक/अध्यापिका')) return has(clause, 'government/govt/sarkari/सरकारी') ? 'govt' : undefined;
+  return pick(clause.replace(SARKARI_PLACE, ''), WORDS.work);
+}
+
 const pick = (clause, options) => Object.keys(options).find((k) => has(clause, options[k]));
 
 function yearlyIncome(clause) {
@@ -64,17 +91,19 @@ const band = (rupees) => (rupees <= 180000 ? 'a' : rupees <= 300000 ? 'b' : rupe
 function understand(text, asked) {
   const found = {};
   const put = (id, value) => { if (value !== undefined && found[id] === undefined) found[id] = value; };
-  const clauses = normalise(text).split('|').map((c) => c.trim()).filter(Boolean);
+  const clauses = clausesOf(text);
+  let aboutGirl = false; // "do beti hain, 12 aur 6 saal ki": the ages come after the word
   for (const c of clauses) {
     const negative = has(c, NO_WORDS);
-    const aged = c.match(new RegExp(`(\\d+) ${YEARS}(?= |$)`));
+    const age = ageIn(c);
     const money = has(c, 'income/earn/earning/salary/kamai/kamata/kamati/kamate/aay/aamdani/lakh/lakhs/lac/hazar/hazaar/thousand/rupees/rupaye/rupay/आय/कमाई/कमाता/कमाती/कमाते/आमदनी/लाख/हज़ार/रुपये/रुपए');
 
-    if (has(c, TOPIC.girl)) { // "8 saal ki beti" is the daughter's age, not the speaker's
+    aboutGirl = has(c, TOPIC.girl) || (aboutGirl && !has(c, SELF));
+    if (aboutGirl && (has(c, TOPIC.girl) || age !== undefined)) { // "8 saal ki beti" is the daughter's age, not the speaker's
       if (negative) put('girl', 'n');
-      else if (aged) put('girl', aged[1] < 10 ? 'y' : 'n');
+      else if (age !== undefined) put('girl', age < 10 ? 'y' : 'n');
       else if (asked === 'girl') put('girl', 'y');
-    } else if (aged && !money) put('age', Number(aged[1]));
+    } else if (!money) put('age', age);
 
     if (has(c, LAND_WORDS)) {
       if (has(c, RENT_WORDS)) put('land', 'rent');
@@ -91,7 +120,7 @@ function understand(text, asked) {
 
     for (const id of ['gender', 'area', 'group', 'work']) {
       if (id === 'gender' && has(c, TOPIC.girl)) continue;
-      if (!negative) put(id, pick(c, WORDS[id]));
+      if (!negative) put(id, id === 'work' ? workIn(c) : pick(c, WORDS[id]));
     }
   }
   if (asked && found[asked] === undefined) {
